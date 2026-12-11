@@ -45,7 +45,7 @@ LogTaskManager::SampleMetadata LogTaskManager::setIndex(size_t index)
     {
         pocolog_cpp::InputDataStream* inputStream = dynamic_cast<pocolog_cpp::InputDataStream*>(multiFileIndex.getSampleStream(index));
         replayCallback = [=]() {
-            return streamName2LogTask.at(inputStream->getName())->replaySample(inputStream->getIndex(), multiFileIndex.getPosInStream(index));
+            return streamName2LogTask.at(inputStream->getName())->replaySample(*inputStream, multiFileIndex.getPosInStream(index));
         };
 
         return {inputStream->getName(), inputStream->getFileIndex().getSampleTime(multiFileIndex.getPosInStream(index)), true};

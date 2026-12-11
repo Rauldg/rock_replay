@@ -9,6 +9,8 @@
 #include <rtt/transports/corba/TaskContextServer.hpp>
 #include <rtt/typelib/TypelibMarshallerBase.hpp>
 #include <rtt/types/Types.hpp>
+#include <set>
+#include <stdexcept>
 #include <string>
 
 LogTask::LogTask(const std::string& taskName, const std::string& prefix, const std::string& renaming)
@@ -43,11 +45,11 @@ LogTask::~LogTask()
 
 void LogTask::activateLoggingForPort(const std::string& portName, bool activate)
 {
-    for(const auto& idx2Port : streamIdx2Port)
+    for(const auto& stream2PortPair : stream2Port)
     {
-        if(idx2Port.second->name == portName)
+        if(stream2PortPair.second->name == portName)
         {
-            idx2Port.second->active = activate;
+            stream2PortPair.second->active = activate;
         }
     }
 }
@@ -58,11 +60,30 @@ bool LogTask::addStream(pocolog_cpp::InputDataStream& stream)
     {
         const auto portName = LogFileHelper::splitStreamName(stream.getName()).second;
 
+        // The same stream in another file of a split log: replay it through
+        // the port created for the first file
+        for(const auto& stream2PortPair : stream2Port)
+        {
+            const auto& existingHandle = stream2PortPair.second;
+            if(existingHandle->name == portName)
+            {
+                if(existingHandle->inputDataStream.getCXXType() != stream.getCXXType())
+                {
+                    LOG_WARN_S << "stream " << stream.getName() << " has type " << stream.getCXXType()
+                               << " but a stream with the same name and type "
+                               << existingHandle->inputDataStream.getCXXType() << " was already added, ignoring it";
+                    return false;
+                }
+                stream2Port.emplace(&stream, existingHandle);
+                return true;
+            }
+        }
+
         auto portHandle = createPortHandle(portName, stream);
         if(portHandle && task && !task->getPort(portName))
         {
             task->ports()->addPort(portHandle->port->getName(), *portHandle->port);
-            streamIdx2Port.emplace(stream.getIndex(), std::move(portHandle));
+            stream2Port.emplace(&stream, std::move(portHandle));
             return true;
         }
     }
@@ -105,7 +126,19 @@ std::unique_ptr<LogTask::PortHandle> LogTask::createPortHandle(const std::string
 
 bool LogTask::replaySample(uint64_t streamIndex, uint64_t indexInStream)
 {
-    auto& portHandle = streamIdx2Port.at(streamIndex);
+    for(const auto& stream2PortPair : stream2Port)
+    {
+        if(stream2PortPair.first->getIndex() == streamIndex)
+        {
+            return replaySample(*stream2PortPair.first, indexInStream);
+        }
+    }
+    throw std::out_of_range("no stream with index " + std::to_string(streamIndex) + " in task " + prefixedName);
+}
+
+bool LogTask::replaySample(const pocolog_cpp::InputDataStream& stream, uint64_t indexInStream)
+{
+    auto& portHandle = stream2Port.at(&stream);
 
     bool canPortBeSkippedResult;
     if(canPortBeSkipped(canPortBeSkippedResult, portHandle))
@@ -113,7 +146,7 @@ bool LogTask::replaySample(uint64_t streamIndex, uint64_t indexInStream)
         return canPortBeSkippedResult;
     }
 
-    bool sampleCanBeUnmarshaled = unmarshalSample(portHandle, indexInStream);
+    bool sampleCanBeUnmarshaled = unmarshalSample(portHandle, const_cast<pocolog_cpp::InputDataStream&>(stream), indexInStream);
     if(sampleCanBeUnmarshaled)
     {
         checkTaskStateChange(portHandle);
@@ -123,7 +156,7 @@ bool LogTask::replaySample(uint64_t streamIndex, uint64_t indexInStream)
     return sampleCanBeUnmarshaled;
 }
 
-bool LogTask::canPortBeSkipped(bool& result, std::unique_ptr<PortHandle>& portHandle)
+bool LogTask::canPortBeSkipped(bool& result, std::shared_ptr<PortHandle>& portHandle)
 {
     if(!portHandle->active || !portHandle->port)
     {
@@ -140,12 +173,12 @@ bool LogTask::canPortBeSkipped(bool& result, std::unique_ptr<PortHandle>& portHa
     return false;
 }
 
-bool LogTask::unmarshalSample(std::unique_ptr<PortHandle>& portHandle, uint64_t indexInStream)
+bool LogTask::unmarshalSample(std::shared_ptr<PortHandle>& portHandle, pocolog_cpp::InputDataStream& inputStream, uint64_t indexInStream)
 {
     std::vector<uint8_t> data;
-    if(!portHandle->inputDataStream.getSampleData(data, indexInStream))
+    if(!inputStream.getSampleData(data, indexInStream))
     {
-        LOG_WARN_S << "Warning, could not replay sample: " << portHandle->inputDataStream.getName() << " " << indexInStream;
+        LOG_WARN_S << "Warning, could not replay sample: " << inputStream.getName() << " " << indexInStream;
         return false;
     }
 
@@ -162,7 +195,7 @@ bool LogTask::unmarshalSample(std::unique_ptr<PortHandle>& portHandle, uint64_t 
     return true;
 }
 
-void LogTask::checkTaskStateChange(std::unique_ptr<PortHandle>& portHandle)
+void LogTask::checkTaskStateChange(std::shared_ptr<PortHandle>& portHandle)
 {
     if(portHandle->name == "state")
     {
@@ -200,9 +233,15 @@ bool LogTask::isStreamForThisTask(const pocolog_cpp::InputDataStream& inputStrea
 LogTask::PortCollection LogTask::getPortCollection()
 {
     PortCollection collection;
-    for(const auto& portHandlePair : streamIdx2Port)
+    // port handles are shared by the streams of a split log, list each port once
+    std::set<const PortHandle*> listed;
+    for(const auto& portHandlePair : stream2Port)
     {
         const auto& portHandle = portHandlePair.second;
+        if(!listed.insert(portHandle.get()).second)
+        {
+            continue;
+        }
         collection.emplace_back(portHandle->name, portHandle->inputDataStream.getCXXType());
     }
 

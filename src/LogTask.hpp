@@ -130,9 +130,19 @@ public:
     bool addStream(pocolog_cpp::InputDataStream& stream);
 
     /**
-     * @brief Replays a given sample by global stream index and position in that stream.
+     * @brief Replays a given sample by stream and position in that stream.
      *
-     * @param streamIndex: Global stream index from logfile.
+     * @param stream: InputDataStream from logfile, as given to addStream.
+     * @param indexInStream: Sample position in that stream.
+     */
+    bool replaySample(const pocolog_cpp::InputDataStream& stream, uint64_t indexInStream);
+
+    /**
+     * @brief Replays a given sample by stream index and position in that stream.
+     * Stream indices are only unique within one logfile: when the task's streams
+     * come from several files, use the overload taking the stream.
+     *
+     * @param streamIndex: Stream index from logfile.
      * @param indexInStream: Sample position in that stream.
      */
     bool replaySample(uint64_t streamIndex, uint64_t indexInStream);
@@ -184,24 +194,26 @@ private:
      * @param portHandle: Handle to check.
      * @return bool True if port can be skipped because there is no need to replay, false otherwise.
      */
-    bool canPortBeSkipped(bool& result, std::unique_ptr<PortHandle>& portHandle);
+    bool canPortBeSkipped(bool& result, std::shared_ptr<PortHandle>& portHandle);
     /**
      * @brief Unmarshals a given sample from the corresponding InputDataStream.
      * An unmarshaled sample is then hold in the handle's sample pointer.
      *
      * @param portHandle: Port to use for unmarshaling.
+     * @param inputStream: InputDataStream to read the sample from. It differs from the
+     *                     port handle's stream when the log is split in several files.
      * @param indexInStream: Position of sample to unmarshal in InputDataStream.
      * @return bool True if unmarshaling was performed successfully, false otherwise.
      */
 
-    bool unmarshalSample(std::unique_ptr<PortHandle>& portHandle, uint64_t indexInStream);
+    bool unmarshalSample(std::shared_ptr<PortHandle>& portHandle, pocolog_cpp::InputDataStream& inputStream, uint64_t indexInStream);
 
     /**
      * @brief Checks whether the given PortHandle is a state port and applies a task state change.
      *
      * @param portHandle: PortHandle to check.
      */
-    void checkTaskStateChange(std::unique_ptr<PortHandle>& portHandle);
+    void checkTaskStateChange(std::shared_ptr<PortHandle>& portHandle);
 
     /**
      * @brief Checks is the given stream is suitable for the task model.
@@ -231,9 +243,13 @@ private:
     std::unique_ptr<RTT::TaskContext> task;
 
     /**
-     * @brief Map of global stream indices to corresponding port handles.
+     * @brief Map of the streams from the logfiles to the corresponding port handles.
+     * When a log is split in several files (e.g. X.0.p000.log, X.0.p001.log),
+     * the same stream appears in each of them: all of them share the port
+     * handle created for the first one. Streams are identified by their
+     * object, as stream indices are only unique within one file.
      * Is deleted automatically on LogTask destructor call.
      *
      */
-    std::map<uint64_t, std::unique_ptr<PortHandle>> streamIdx2Port;
+    std::map<const pocolog_cpp::InputDataStream*, std::shared_ptr<PortHandle>> stream2Port;
 };
