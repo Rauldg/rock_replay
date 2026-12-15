@@ -3,6 +3,7 @@
 #include "LogTaskManager.hpp"
 
 #include <base/Time.hpp>
+#include <chrono>
 #include <future>
 #include <memory>
 #include <thread>
@@ -353,10 +354,16 @@ private:
     base::Time timeBeforeSleep;
 
     /**
-     * @brief Time to sleep before replaying next sample.
+     * @brief Time between the current and the next sample at the target speed, in microseconds.
      *
      */
     int64_t timeToSleep;
+
+    /**
+     * @brief Point in time at which the next sample has to be replayed.
+     *
+     */
+    std::chrono::steady_clock::time_point nextSampleDue;
 
     /**
      * @brief Indicates whether the current sample could be replayed.

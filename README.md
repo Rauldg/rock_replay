@@ -15,9 +15,15 @@ Available options:
   --whitelist arg       comma-separated list of regular expressions to filter 
                         streams
   --headless            only use the cli
+  --speed arg           replay speed factor, 1 is real time; only relevant in
+                        headless mode. Default: environment variable
+                        ROCK_REPLAY_SPEED, or 1
   --rename arg          rename task, e.g. trajectory_follower:traj_follower
   --log-files arg       log files
 ```
+
+In headless mode the last lines are `replay ended at index [i/n]` and `replay handler stopped`. The replay was complete if
+`i` equals `n`. After an interruption `i` is smaller, but it does not tell where the replay stopped.
 
 ## Bug Reports and Feature Requests
 Please use the [GitHub Issue Tracker](https://github.com/rock-cpp/rock_replay/issues) of this repository.

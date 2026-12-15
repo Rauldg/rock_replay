@@ -39,6 +39,34 @@ BOOST_AUTO_TEST_CASE(TestWhitelist)
     BOOST_TEST(argParser.whiteListTokens[1] == "bar");
 }
 
+BOOST_AUTO_TEST_CASE(TestSpeed)
+{
+    const auto parse = [](ArgParser& argParser, const std::vector<std::string>& args) {
+        std::vector<char*> argsResult(args.size() + 1);
+        createCommandLineArgs(argsResult.data(), args);
+        return argParser.parseArguments(args.size(), argsResult.data());
+    };
+    unsetenv("ROCK_REPLAY_SPEED");
+
+    ArgParser byDefault;
+    BOOST_TEST(parse(byDefault, {"test", "../logs/"}));
+    BOOST_TEST(byDefault.speed == 1.f);
+
+    setenv("ROCK_REPLAY_SPEED", "0.5", 1);
+    ArgParser fromEnvironment;
+    BOOST_TEST(parse(fromEnvironment, {"test", "../logs/"}));
+    BOOST_TEST(fromEnvironment.speed == 0.5f);
+
+    ArgParser optionWins;
+    BOOST_TEST(parse(optionWins, {"test", "--speed", "0.2", "../logs/"}));
+    BOOST_TEST(optionWins.speed == 0.2f);
+
+    setenv("ROCK_REPLAY_SPEED", "fast", 1);
+    ArgParser invalid;
+    BOOST_TEST(!parse(invalid, {"test", "../logs/"}));
+    unsetenv("ROCK_REPLAY_SPEED");
+}
+
 BOOST_AUTO_TEST_CASE(TestRenaming)
 {
     ArgParser argParser;

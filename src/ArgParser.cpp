@@ -3,6 +3,7 @@
 #include "LogFileHelper.hpp"
 
 #include <boost/algorithm/string.hpp>
+#include <cstdlib>
 #include <iostream>
 
 bool ArgParser::parseArguments(int argc, char* argv[])
@@ -18,6 +19,8 @@ bool ArgParser::parseArguments(int argc, char* argv[])
         ("whitelist", value<std::string>(&whiteListInput),"comma-separated list of regular expressions to filter streams")
         ("headless", bool_switch(&headless), "only use the cli")
         ("no-exit", bool_switch(&no_exit), "keep running when replay is finished, only relevant in headless mode")
+        ("speed", value<float>(&speed),
+         "replay speed factor, 1 is real time; only relevant in headless mode. Default: environment variable ROCK_REPLAY_SPEED, or 1")
         ("rename", value<std::vector<std::string>>(&renamingInput), "rename task, e.g. trajectory_follower:traj_follower")
         ("log-files", value<std::vector<std::string>>(&fileArgs), "log files")
         ("quiet", bool_switch(&quiet), "Don't print verbose status updates to stdout");
@@ -33,6 +36,19 @@ bool ArgParser::parseArguments(int argc, char* argv[])
     if(vm.count("help") || !vm.count("log-files") || fileNames.empty())
     {
         std::cout << desc << std::endl;
+        return false;
+    }
+
+    const char* speedFromEnv = std::getenv("ROCK_REPLAY_SPEED");
+    if(!vm.count("speed") && speedFromEnv && *speedFromEnv)
+    {
+        // strtof returns 0 if there is no number, which is refused below
+        speed = std::strtof(speedFromEnv, nullptr);
+    }
+
+    if(!(speed > 0))
+    {
+        std::cerr << "the replay speed has to be greater than 0" << std::endl;
         return false;
     }
 

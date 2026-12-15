@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <boost/algorithm/clamp.hpp>
 
+// If the replay is later than this, the lost time is not caught up. Otherwise samples would be sent in a burst.
+static constexpr int64_t MAX_LAG_US = 50000;
+
 ReplayHandler::~ReplayHandler()
 {
     deinit();
@@ -70,7 +73,7 @@ void ReplayHandler::replaySamples()
                 calculateTimeToSleep();
 
                 std::unique_lock<std::mutex> lock(playMutex);
-                playCondition.wait_for(lock, std::chrono::milliseconds(timeToSleep), [this] { return !playing || !running; });
+                playCondition.wait_until(lock, nextSampleDue, [this] { return !playing || !running; });
             }
             else
             {
@@ -83,13 +86,22 @@ void ReplayHandler::replaySamples()
 
 void ReplayHandler::calculateTimeToSleep()
 {
-    timeToSleep = (curMetadata.timeStamp - previousSampleTime).toMilliseconds() / targetSpeed;
+    // Add up due times instead of sleeping for each interval: neither rounding nor the time needed to send a sample
+    // changes the replay speed.
+    timeToSleep = (curMetadata.timeStamp - previousSampleTime).toMicroseconds() / targetSpeed;
+    nextSampleDue += std::chrono::microseconds(timeToSleep);
+
+    const auto now = std::chrono::steady_clock::now();
+    if(now - nextSampleDue > std::chrono::microseconds(MAX_LAG_US))
+    {
+        nextSampleDue = now;
+    }
     timeBeforeSleep = base::Time::now();
 }
 
 void ReplayHandler::calculateRelativeSpeed()
 {
-    int64_t diff = (base::Time::now() - timeBeforeSleep).toMilliseconds();
+    int64_t diff = (base::Time::now() - timeBeforeSleep).toMicroseconds();
     if(diff && timeToSleep)
     {
         currentSpeed = static_cast<double>(timeToSleep) / diff;
@@ -109,6 +121,7 @@ void ReplayHandler::setTimeStampBaselines()
         std::unique_lock<std::mutex> lock(playMutex);
         playCondition.wait(lock, [this] { return playing || !running; });
     }
+    nextSampleDue = std::chrono::steady_clock::now();
 }
 
 void ReplayHandler::stop()

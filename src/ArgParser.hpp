@@ -22,6 +22,7 @@ public:
     bool headless = false;
     bool no_exit = false;
     bool quiet = false;
+    float speed = 1.;
 
 private:
     std::string whiteListInput;
