@@ -164,13 +164,69 @@ void ReplayHandler::setSampleIndex(uint64_t index)
     if(gotSamplesToPlay)
     {
         curIndex = boost::algorithm::clamp(index, minSpan, maxSpan);
-        curMetadata = manager.setIndex(index);
+        curMetadata = manager.setIndex(curIndex);
     }
     else
     {
         curMetadata.portName = "Not available";
         curMetadata.valid = true;
     }
+}
+
+bool ReplayHandler::setSpan(uint64_t minIdx, uint64_t maxIdx)
+{
+    maxIdx = std::min<uint64_t>(maxIdx, this->maxIdx);
+    if(!gotSamplesToPlay || minIdx > maxIdx)
+    {
+        return false;
+    }
+    minSpan = minIdx;
+    maxSpan = maxIdx;
+    finished = false;
+    setSampleIndex(minSpan);
+    return true;
+}
+
+base::Time ReplayHandler::getTimeAtIndex(uint64_t index)
+{
+    if(!gotSamplesToPlay)
+    {
+        return base::Time();
+    }
+    const base::Time time = manager.setIndex(std::min<uint64_t>(index, maxIdx)).timeStamp;
+    // setIndex also selects the sample to replay next, so go back to the current one
+    curMetadata = manager.setIndex(curIndex);
+    return time;
+}
+
+uint64_t ReplayHandler::indexAtTime(const base::Time& time)
+{
+    // The multi-file index is ordered by log time, so the first sample at or after `time` is found by bisection
+    uint64_t low = 0, high = maxIdx;
+    while(low < high)
+    {
+        const uint64_t mid = low + (high - low) / 2;
+        if(manager.setIndex(mid).timeStamp < time)
+        {
+            low = mid + 1;
+        }
+        else
+        {
+            high = mid;
+        }
+    }
+    curMetadata = manager.setIndex(curIndex);
+    return low;
+}
+
+uint64_t ReplayHandler::lastIndexAtOrBefore(const base::Time& time)
+{
+    const uint64_t first = indexAtTime(time);
+    if(getTimeAtIndex(first) <= time)
+    {
+        return first;
+    }
+    return first ? first - 1 : 0;
 }
 
 void ReplayHandler::setMinSpan(uint64_t minIdx)
