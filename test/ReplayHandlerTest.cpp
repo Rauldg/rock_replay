@@ -149,6 +149,61 @@ BOOST_AUTO_TEST_CASE(TestPlayThrough)
     BOOST_TEST(!replayHandler.isPlaying());
 }
 
+BOOST_AUTO_TEST_CASE(TestTimeLookup)
+{
+    replayHandler.setMinSpan(0);
+    replayHandler.setMaxSpan(replayHandler.getMaxIndex());
+    replayHandler.setSampleIndex(0);
+
+    const base::Time first = replayHandler.getTimeAtIndex(0);
+    const base::Time last = replayHandler.getTimeAtIndex(replayHandler.getMaxIndex());
+    BOOST_TEST(first < last);
+    // Looking up a time does not move the current sample
+    BOOST_TEST(replayHandler.getCurIndex() == 0);
+
+    BOOST_TEST(replayHandler.indexAtTime(first - base::Time::fromSeconds(1)) == 0);
+    BOOST_TEST(replayHandler.indexAtTime(first) == 0);
+    BOOST_TEST(replayHandler.indexAtTime(last + base::Time::fromSeconds(1)) == replayHandler.getMaxIndex());
+    BOOST_TEST(replayHandler.lastIndexAtOrBefore(first - base::Time::fromSeconds(1)) == 0);
+    BOOST_TEST(replayHandler.lastIndexAtOrBefore(last + base::Time::fromSeconds(1)) == replayHandler.getMaxIndex());
+
+    // Every sample found for a time is the first one at or after it, and the one before is earlier
+    const base::Time middle = first + (last - first) * 0.5;
+    const uint64_t index = replayHandler.indexAtTime(middle);
+    BOOST_TEST(replayHandler.getTimeAtIndex(index) >= middle);
+    BOOST_TEST(replayHandler.getTimeAtIndex(index - 1) < middle);
+    const uint64_t before = replayHandler.lastIndexAtOrBefore(middle);
+    BOOST_TEST(replayHandler.getTimeAtIndex(before) <= middle);
+    BOOST_TEST(replayHandler.getTimeAtIndex(before + 1) > middle);
+}
+
+BOOST_AUTO_TEST_CASE(TestSetSpan)
+{
+    BOOST_TEST(!replayHandler.setSpan(100, 99));
+    BOOST_TEST(replayHandler.setSpan(100, 100000));
+    BOOST_TEST(replayHandler.getMinSpan() == 100);
+    BOOST_TEST(replayHandler.getMaxSpan() == replayHandler.getMaxIndex());
+    BOOST_TEST(replayHandler.getCurIndex() == 100);
+}
+
+BOOST_AUTO_TEST_CASE(TestPlayWindow)
+{
+    BOOST_TEST(replayHandler.setSpan(200, 300));
+    replayHandler.setReplaySpeed(100.);
+    replayHandler.play();
+
+    for(int i = 0; i < 200 && !replayHandler.hasFinished(); i++)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+
+    BOOST_TEST(replayHandler.hasFinished());
+    BOOST_TEST(replayHandler.getCurIndex() == 300);
+    replayHandler.stop();
+    BOOST_TEST(replayHandler.getCurIndex() == 200);
+    BOOST_TEST(replayHandler.setSpan(0, replayHandler.getMaxIndex()));
+}
+
 BOOST_AUTO_TEST_CASE(TestDeinit)
 {
     replayHandler.deinit();
