@@ -63,6 +63,25 @@ BOOST_AUTO_TEST_CASE(TestTaskActivateReplayForPort)
     BOOST_TEST(!replayedSampleDeactivated);
 }
 
+BOOST_AUTO_TEST_CASE(TestSplitLog)
+{
+    // Stands for a log that is split into two files: both contain the same streams
+    LogTaskManager splitManager;
+    splitManager.init({fileNames.front(), fileNames.front()}, "");
+
+    BOOST_TEST(splitManager.getNumSamples() == 2 * 849);
+    BOOST_TEST(splitManager.getTaskCollection().size() == 1);
+    BOOST_TEST(splitManager.getTaskCollection().at("trajectory_follower").size() == 3);
+
+    size_t notReplayed = 0;
+    for(size_t i = 0; i < splitManager.getNumSamples(); i++)
+    {
+        splitManager.setIndex(i);
+        notReplayed += !splitManager.replaySample();
+    }
+    BOOST_TEST(notReplayed == 0);
+}
+
 BOOST_AUTO_TEST_CASE(TestTaskWhitelist)
 {
     manager.init(fileNames, "", {"foo"});
